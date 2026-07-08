@@ -2810,6 +2810,45 @@ void
 
 
 /********************************************************************
+* Search importQ in a module and its included submodules for prefix
+*********************************************************************/
+static ncx_import_t *
+    xpath_find_pre_import (ncx_module_t *mod,
+                           const xmlChar *prefix)
+{
+    ncx_import_t  *imp;
+    ncx_include_t *inc;
+    yang_node_t   *node;
+    dlq_hdr_t     *que;
+
+    imp = ncx_find_pre_import(mod, prefix);
+    if (imp != NULL || mod == NULL || !mod->ismod) {
+        return imp;
+    }
+
+    que = ncx_get_allincQ(mod);
+    for (inc = (ncx_include_t *)dlq_firstEntry(&mod->includeQ);
+         inc != NULL;
+         inc = (ncx_include_t *)dlq_nextEntry(inc)) {
+
+        if (inc->submod == NULL) {
+            node = yang_find_node(que, inc->submodule, inc->revision);
+            if (node == NULL || node->submod == NULL) {
+                continue;
+            }
+            inc->submod = node->submod;
+        }
+        imp = ncx_find_pre_import(inc->submod, prefix);
+        if (imp != NULL) {
+            return imp;
+        }
+    }
+    return NULL;
+
+}  /* xpath_find_pre_import */
+
+
+/********************************************************************
 * FUNCTION xpath_get_curmod_from_prefix
 * 
 * Get the correct module to use for a given prefix
@@ -2854,7 +2893,7 @@ status_t
                 res = ERR_NCX_MOD_NOT_FOUND;
             }
         } else if (xml_strcmp(prefix, mod->prefix)) {
-            imp = ncx_find_pre_import(mod, prefix);
+            imp = xpath_find_pre_import(mod, prefix);
             if (!imp) {
                 res = ERR_NCX_INVALID_NAME;
             } else {

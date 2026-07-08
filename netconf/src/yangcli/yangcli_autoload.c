@@ -255,6 +255,258 @@ static status_t
 
 } /* send_get_schema_to_server */
 
+
+/********************************************************************
+* FUNCTION make_get_netconf_state_schemas_reqdata
+*
+* Allocate and initialize reqdata value for <get> /netconf-state/schemas
+*
+* INPUTS:
+*   server_cb == server control block to use
+*   scb == session control block to use
+*
+* OUTPUTS:
+*    out_rpc == obj_template_t** of the get RPC
+*    out_reqdata == val_value_t** of the get data value
+*
+* RETURNS:
+*    status
+*********************************************************************/
+static status_t
+    make_get_netconf_state_schemas_reqdata (server_cb_t *server_cb,
+                                            ses_cb_t *scb,
+                                            obj_template_t **out_rpc,
+                                            val_value_t **out_reqdata)
+{
+    ncx_module_t     *ietf_netconf_mod;
+    ncx_module_t     *ncmon_mod;
+    obj_template_t   *rpc_obj, *input_obj, *filter_obj;
+    obj_template_t   *ncs_obj, *schemas_obj;
+    val_value_t      *request_val, *filter_val, *ncs_val, *schemas_val;
+    val_value_t      *type_meta_val;
+    status_t          res;
+
+    (void)server_cb;
+    (void)scb;
+    res = NO_ERR;
+
+    res = ncxmod_load_module(NCXMOD_NETCONF, NULL, NULL, &ietf_netconf_mod);
+    if (res != NO_ERR) {
+        return res;
+    }
+
+    res = ncxmod_load_module(NCXMOD_IETF_NETCONF_STATE, NULL, NULL, &ncmon_mod);
+    if (res != NO_ERR) {
+        return res;
+    }
+
+    rpc_obj = ncx_find_rpc(ietf_netconf_mod, "get");
+    if (rpc_obj == NULL) {
+        return ERR_NCX_DEF_NOT_FOUND;
+    }
+
+    input_obj = obj_find_child(rpc_obj, NULL, YANG_K_INPUT);
+    filter_obj = obj_find_child(input_obj, NULL, "filter");
+    if (input_obj == NULL || filter_obj == NULL) {
+        return ERR_NCX_DEF_NOT_FOUND;
+    }
+
+    ncs_obj = ncx_find_object(ncmon_mod, "netconf-state");
+    schemas_obj = obj_find_child(ncs_obj, NCXMOD_IETF_NETCONF_STATE, "schemas");
+    if (ncs_obj == NULL || schemas_obj == NULL) {
+        return ERR_NCX_DEF_NOT_FOUND;
+    }
+
+    request_val = val_new_value();
+    val_init_from_template(request_val, rpc_obj);
+
+    filter_val = val_new_value();
+    val_init_from_template(filter_val, filter_obj);
+
+    ncs_val = val_new_value();
+    val_init_from_template(ncs_val, ncs_obj);
+
+    schemas_val = val_new_value();
+    val_init_from_template(schemas_val, schemas_obj);
+
+    val_add_child(schemas_val, ncs_val);
+    val_add_child(ncs_val, filter_val);
+
+    type_meta_val = val_make_string(0, "type", "subtree");
+    val_add_meta(type_meta_val, filter_val);
+    val_add_child(filter_val, request_val);
+
+    *out_rpc = rpc_obj;
+    *out_reqdata = request_val;
+    return NO_ERR;
+
+} /* make_get_netconf_state_schemas_reqdata */
+
+
+/********************************************************************
+* FUNCTION send_get_netconf_state_schemas_to_server
+*
+* Send a <get> for /netconf-state/schemas during autoload
+*
+* INPUTS:
+*   server_cb == server control block to use
+*   scb == session control block to use
+*
+* RETURNS:
+*    status
+*********************************************************************/
+static status_t
+    send_get_netconf_state_schemas_to_server (server_cb_t *server_cb,
+                                              ses_cb_t *scb)
+{
+    status_t        res;
+    obj_template_t *rpc;
+    val_value_t    *reqdata;
+    mgr_rpc_req_t  *req;
+
+    req = NULL;
+    res = make_get_netconf_state_schemas_reqdata(server_cb, scb, &rpc, &reqdata);
+    if (res != NO_ERR) {
+        return res;
+    }
+
+    req = mgr_rpc_new_request(scb);
+    if (!req) {
+        val_free_value(reqdata);
+        return ERR_INTERNAL_MEM;
+    }
+
+    req->data = reqdata;
+    req->rpc = rpc;
+    req->timeout = server_cb->timeout;
+
+    if (LOGDEBUG) {
+        log_debug("\nSending autoload <get> for /netconf-state/schemas");
+    }
+
+    res = mgr_rpc_send_request(scb, req, yangcli_reply_handler);
+    if (res != NO_ERR) {
+        mgr_rpc_free_request(req);
+    } else {
+        server_cb->state = MGR_IO_ST_CONN_RPYWAIT;
+    }
+
+    return res;
+
+} /* send_get_netconf_state_schemas_to_server */
+
+
+/********************************************************************
+* FUNCTION autoload_expand_searchresult_from_netconf_state
+*
+* Parse /netconf-state/schemas from a <get> reply and add any schemas
+* not already present in server_cb->searchresultQ.
+*
+* INPUTS:
+*   server_cb == server control block to use
+*   reply == data node from the <rpc-reply> PDU
+*
+* RETURNS:
+*    status
+*********************************************************************/
+static status_t
+    autoload_expand_searchresult_from_netconf_state (server_cb_t *server_cb,
+                                                     val_value_t *reply)
+{
+    val_value_t            *data_val;
+    val_value_t            *ncs_val;
+    val_value_t            *schemas_val;
+    val_value_t            *schema_val;
+    val_value_t            *id_val;
+    val_value_t            *ver_val;
+    ncxmod_search_result_t *searchresult;
+    ncxmod_search_result_t *existing;
+    const xmlChar          *module;
+    const xmlChar          *revision;
+    status_t                res;
+    uint32                  added;
+
+    res = NO_ERR;
+    added = 0;
+
+    data_val = val_find_child(reply, NULL, NCX_EL_DATA);
+    if (data_val == NULL) {
+        return SET_ERROR(ERR_NCX_DATA_MISSING);
+    }
+
+    ncs_val = val_find_child(data_val,
+                             NCXMOD_IETF_NETCONF_STATE,
+                             "netconf-state");
+    if (ncs_val == NULL) {
+        return SET_ERROR(ERR_NCX_DATA_MISSING);
+    }
+
+    schemas_val = val_find_child(ncs_val,
+                                 NCXMOD_IETF_NETCONF_STATE,
+                                 "schemas");
+    if (schemas_val == NULL) {
+        return SET_ERROR(ERR_NCX_DATA_MISSING);
+    }
+
+    for (schema_val = val_find_child(schemas_val,
+                                     NCXMOD_IETF_NETCONF_STATE,
+                                     "schema");
+         schema_val != NULL;
+         schema_val = val_find_next_child(schemas_val,
+                                          NCXMOD_IETF_NETCONF_STATE,
+                                          "schema",
+                                          schema_val)) {
+
+        id_val = val_find_child(schema_val,
+                                NCXMOD_IETF_NETCONF_STATE,
+                                "identifier");
+        ver_val = val_find_child(schema_val,
+                                 NCXMOD_IETF_NETCONF_STATE,
+                                 "version");
+        if (id_val == NULL) {
+            continue;
+        }
+
+        module = VAL_STR(id_val);
+        if (module == NULL || *module == '\0') {
+            continue;
+        }
+
+        revision = NULL;
+        if (ver_val != NULL) {
+            revision = VAL_STR(ver_val);
+            if (revision != NULL && *revision == '\0') {
+                revision = NULL;
+            }
+        }
+
+        existing = ncxmod_find_search_result(&server_cb->searchresultQ,
+                                             module,
+                                             revision,
+                                             NULL);
+        if (existing != NULL) {
+            continue;
+        }
+
+        searchresult = ncxmod_new_search_result_str(module, revision);
+        if (searchresult == NULL) {
+            return ERR_INTERNAL_MEM;
+        }
+
+        dlq_enque(searchresult, &server_cb->searchresultQ);
+        added++;
+    }
+
+    if (LOGDEBUG) {
+        log_debug("\nAdded %u schema entries from /netconf-state/schemas",
+                  added);
+    }
+
+    return res;
+
+} /* autoload_expand_searchresult_from_netconf_state */
+
+
 /********************************************************************
 * FUNCTION save_schema_file
 * 
@@ -737,6 +989,24 @@ static status_t
 }  /* autoload_module */
 
 
+/********************************************************************
+* Check if a module compile failure may succeed on a later pass
+* after peer modules have been loaded into the session modQ.
+*********************************************************************/
+static boolean
+    autoload_compile_retryable (status_t res)
+{
+    switch (res) {
+    case ERR_NCX_MOD_NOT_FOUND:
+    case ERR_NCX_DEF_NOT_FOUND:
+        return TRUE;
+    default:
+        return FALSE;
+    }
+
+}  /* autoload_compile_retryable */
+
+
 /**************    E X T E R N A L   F U N C T I O N S **********/
 
 
@@ -940,6 +1210,16 @@ status_t
     done = FALSE;
     res = NO_ERR;
 
+    if (!server_cb->autoload_schemas_expanded) {
+        res = send_get_netconf_state_schemas_to_server(server_cb, scb);
+        if (res == NO_ERR) {
+            server_cb->command_mode = CMD_MODE_AUTOLOAD;
+            server_cb->cursearchresult = NULL;
+            server_cb->autoload_netconf_state_pending = TRUE;
+        }
+        return res;
+    }
+
     /* find first file that needs to be retrieved with get-schema */
     for (searchresult = (ncxmod_search_result_t *)
              dlq_firstEntry(&server_cb->searchresultQ);
@@ -1026,6 +1306,26 @@ status_t
     res = NO_ERR;
     mscb = (mgr_scb_t *)scb->mgrcb;
     searchresult = server_cb->cursearchresult;
+
+    if (server_cb->autoload_netconf_state_pending && searchresult == NULL) {
+        server_cb->autoload_netconf_state_pending = FALSE;
+        server_cb->autoload_schemas_expanded = TRUE;
+
+        if (anyerrors) {
+            log_warn("\nWarning: <get> for /netconf-state/schemas failed; "
+                     "continuing with capability-advertised modules only");
+        } else {
+            res = autoload_expand_searchresult_from_netconf_state(server_cb,
+                                                                  reply);
+            if (res != NO_ERR) {
+                log_warn("\nWarning: parse /netconf-state/schemas failed (%s)",
+                         get_error_string(res));
+            }
+        }
+
+        server_cb->cursearchresult = NULL;
+        return autoload_start_get_modules(server_cb, scb);
+    }
 
     if(searchresult==NULL) {
         /* check if this is yang-library <get> for /modules-state and add new searchresult entries */
@@ -1214,81 +1514,138 @@ status_t
 
     /* go through all the search results and load
      * the modules in order; all imports should already
-     * be preloaded into the session work directory
+     * be preloaded into the session work directory.
+     * Retry modules whose leafrefs target not-yet-loaded
+     * peers until all compile or no forward progress.
      */
-    while (/*res == NO_ERR && */
-           !dlq_empty(&server_cb->searchresultQ)) {
+    {
+        dlq_hdr_t      compileQ;
+        dlq_hdr_t      retryQ;
+        uint32         pass;
+        boolean        progress;
+        const uint32   max_passes = 64;
+        status_t       modres;
 
-        searchresult = (ncxmod_search_result_t *)
-            dlq_deque(&server_cb->searchresultQ);
+        dlq_createSQue(&compileQ);
+        dlq_createSQue(&retryQ);
 
-	if (searchresult->res == ERR_NCX_MOD_NOT_FOUND){
-            searchresult->res = NO_ERR;
-	}
-
-        if (searchresult->res != NO_ERR ||
-            searchresult->source == NULL) {
-            ncxmod_free_search_result(searchresult);
-            continue;
+        while (!dlq_empty(&server_cb->searchresultQ)) {
+            dlq_enque(dlq_deque(&server_cb->searchresultQ), &compileQ);
         }
 
-        mod = NULL;
-        mod = ncx_find_module(searchresult->module,
-                              searchresult->revision);
-        if(mod==NULL) {
-            ncx_list_t *devlist = NULL;
+        for (pass = 0; pass < max_passes && !dlq_empty(&compileQ); pass++) {
+            progress = FALSE;
 
-            /* prefer the list of deviations from modules-state */
-            if (ncx_list_cnt(&searchresult->devlist) > 0) {
-                devlist = &searchresult->devlist;
-            } else if (searchresult->cap) {
-                devlist = &searchresult->cap->cap_deviation_list;
-            }
+            while (!dlq_empty(&compileQ)) {
+                boolean retry = FALSE;
 
-            res = autoload_module(searchresult->module,
-                                  searchresult->revision,
-                                  devlist,
-                                  &server_cb->autoload_savedevQ,
-                                  &mod);
+                searchresult = (ncxmod_search_result_t *)
+                    dlq_deque(&compileQ);
 
-            searchresult->res = res;
-        }
+                if (searchresult->res == ERR_NCX_MOD_NOT_FOUND){
+                    searchresult->res = NO_ERR;
+                }
 
-        if (res == NO_ERR) {
-            if (mod == NULL) {
-                /* ??? not sure if this could happen ?? */
+                if (searchresult->res != NO_ERR ||
+                    searchresult->source == NULL) {
+                    ncxmod_free_search_result(searchresult);
+                    continue;
+                }
+
+                mod = NULL;
                 mod = ncx_find_module(searchresult->module,
                                       searchresult->revision);
-                if (mod == NULL) {
-                    log_warn("\nWarning: no module parsed "
-                             "for module %s, rev %s",
-                             searchresult->module,
-                             (searchresult->revision) ?
-                             searchresult->revision : NCX_EL_NONE);
+                modres = NO_ERR;
+                retry = FALSE;
+                if(mod==NULL) {
+                    ncx_list_t *devlist = NULL;
+
+                    /* prefer the list of deviations from modules-state */
+                    if (ncx_list_cnt(&searchresult->devlist) > 0) {
+                        devlist = &searchresult->devlist;
+                    } else if (searchresult->cap) {
+                        devlist = &searchresult->cap->cap_deviation_list;
+                    }
+
+                    modres = autoload_module(searchresult->module,
+                                             searchresult->revision,
+                                             devlist,
+                                             &server_cb->autoload_savedevQ,
+                                             &mod);
+
+                    searchresult->res = modres;
+                    if (modres != NO_ERR && mod == NULL &&
+                        autoload_compile_retryable(modres)) {
+                        retry = TRUE;
+                    } else if (modres != NO_ERR) {
+                        res = modres;
+                    }
                 }
+
+                if (retry) {
+                    dlq_enque(searchresult, &retryQ);
+                    continue;
+                }
+
+                if (mod != NULL) {
+                    progress = TRUE;
+                }
+
+                if (modres == NO_ERR) {
+                    if (mod == NULL) {
+                        /* ??? not sure if this could happen ?? */
+                        mod = ncx_find_module(searchresult->module,
+                                              searchresult->revision);
+                        if (mod == NULL) {
+                            log_warn("\nWarning: no module parsed "
+                                     "for module %s, rev %s",
+                                     searchresult->module,
+                                     (searchresult->revision) ?
+                                     searchresult->revision : NCX_EL_NONE);
+                        }
+                    }
+
+                    /* make sure this module is not stored more than once */
+                    modptr = find_modptr(&server_cb->modptrQ,
+                                         searchresult->module,
+                                         searchresult->revision);
+
+                    if (mod != NULL && modptr == NULL) {
+                        /* mod can be NULL if the module was already 
+                         * in the temp_modQ 
+                         */
+                        modptr = new_modptr(mod, 
+                                            searchresult->cap?&searchresult->cap->cap_feature_list:NULL,
+                                            searchresult->cap?&searchresult->cap->cap_deviation_list:NULL);
+                        if (modptr == NULL) {
+                            log_error("\nMalloc failure");
+                        } else {
+                            dlq_enque(modptr, &server_cb->modptrQ);
+                        }
+                    }
+                }
+
+                ncxmod_free_search_result(searchresult);
             }
 
-            /* make sure this module is not stored more than once */
-            modptr = find_modptr(&server_cb->modptrQ,
-                                 searchresult->module,
-                                 searchresult->revision);
-
-            if (mod != NULL && modptr == NULL) {
-                /* mod can be NULL if the module was already 
-                 * in the temp_modQ 
-                 */
-                modptr = new_modptr(mod, 
-                                    searchresult->cap?&searchresult->cap->cap_feature_list:NULL,
-                                    searchresult->cap?&searchresult->cap->cap_deviation_list:NULL);
-                if (modptr == NULL) {
-                    log_error("\nMalloc failure");
-                } else {
-                    dlq_enque(modptr, &server_cb->modptrQ);
+            if (dlq_empty(&retryQ)) {
+                break;
+            }
+            if (!progress) {
+                while (!dlq_empty(&retryQ)) {
+                    searchresult = (ncxmod_search_result_t *)
+                        dlq_deque(&retryQ);
+                    log_error("\nError: Auto-load for module '%s' failed (%s)",
+                              searchresult->module,
+                              get_error_string(searchresult->res));
+                    ncxmod_free_search_result(searchresult);
                 }
+                break;
+            }
+            while (!dlq_empty(&retryQ)) {
+                dlq_enque(dlq_deque(&retryQ), &compileQ);
             }
         }
-
-        ncxmod_free_search_result(searchresult);
     }
 
     /* undo the temporary MODPATH setting */
