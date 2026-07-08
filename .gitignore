@@ -21,6 +21,32 @@
 /missing
 /test-driver
 
+# configure / make outputs (out-of-tree build artifacts in source tree)
+/Makefile
+/config.status
+/config.log
+/config.h
+/libtool
+.stamp
+.dirstamp
+.deps/
+.libs/
+netconf/src/netconfd/netconfd
+netconf/src/subsys/netconf-subsystem
+netconf/src/yangcli/yangcli
+netconf/src/yangdump/yangdump
+netconf/src/yangrpc/example/yangrpc-example
+netconf/src/yangrpc/example/yangrpc-parse-example
+
 # automake
 Makefile.in
 /ar-lib
+
+# generated in subdirectories by autoreconf/configure/make
+**/Makefile
+**/.deps/
+**/.dirstamp
+**/.libs/
+
+# rpm spec generated from .spec.in
+/rpm/yuma123.spec
