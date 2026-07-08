@@ -817,7 +817,6 @@ static void
                          int *retlen)
 {
     boolean needprolog = FALSE;
-    boolean needfirstnl = FALSE;
     char    tempbuff[4];
     int     i, j, k;
 
@@ -838,10 +837,7 @@ static void
         } else if (!strncmp((const char *)&buff->buff[buff->buffpos], 
                             "<?", 
                             2)) {
-            /* expected string except a newline needs
-             * to be inserted first to make libxml2 happy
-             */
-            needfirstnl = TRUE;
+            /* XML declarations must start at byte zero. */
             msg->prolog_state = SES_PRST_DONE;
         } else {
             needprolog = TRUE;
@@ -864,10 +860,8 @@ static void
                 /* expected string is present */
                 ;
             } else if (!strncmp(tempbuff, "<?", 2)) {
-                /* expected string except a newline needs
-                 * to be inserted first to make libxml2 happy
-                 */
-                needfirstnl = TRUE;
+                /* XML declarations must start at byte zero. */
+                ;
             } else {
                 needprolog = TRUE;
             }
@@ -880,12 +874,7 @@ static void
         return;
     }
 
-    if (needfirstnl || needprolog) {
-        buffer[0] = '\n';
-        i = 1;
-    } else {
-        i = 0;
-    }
+    i = 0;
 
     if (needprolog) {
         /* expected string sequence is not present */
@@ -1693,16 +1682,6 @@ int
     msg = (ses_msg_t *)dlq_firstEntry(&scb->msgQ);
     if (msg == NULL) {
         return 0;
-    }
-
-    /* hack: the xmlTextReader parser will request 4 bytes
-     * to test the message and a buffer size of 4096
-     * if the request is for real.  The 4096 constant
-     * is not hard-wired into the code, though.
-     */
-    if (len == 4) {
-        strncpy(buffer, "\n<?x", len);
-        return 4;
     }
 
     retlen = 0;
