@@ -280,7 +280,6 @@ static ncx_module_t* select_target_module( xpath_pcb_t* pcb,
             }
         } else {
             imports_mod = pcb->tkerr.mod;
-            assert(imports_mod==NULL || pcb->obj==NULL || pcb->obj->mod==NULL || pcb->obj->mod==pcb->tkerr.mod);
         }
         if (imports_mod==NULL) {
             if(nsid) {
@@ -306,8 +305,24 @@ static ncx_module_t* select_target_module( xpath_pcb_t* pcb,
         if ( !prefix && laxnamespaces) {
             *res = NO_ERR;
         } else {
-            pcb_log_error( pcb, "\nError: Module for prefix '%s' not found in %s should check %s",
-                           (prefix) ? prefix : EMPTY_STRING, pcb->tkerr.mod->name, pcb->obj?(char*)get_target_module_for_nsid(pcb->obj->nsid)->name:" pcb->obj is NULL");
+            const xmlChar *ctxname = EMPTY_STRING;
+            const xmlChar *objmodname = EMPTY_STRING;
+            ncx_module_t *objmod;
+
+            if (pcb->tkerr.mod != NULL && pcb->tkerr.mod->name != NULL) {
+                ctxname = pcb->tkerr.mod->name;
+            }
+            if (pcb->obj != NULL) {
+                objmod = get_target_module_for_nsid(pcb->obj->nsid);
+                if (objmod != NULL && objmod->name != NULL) {
+                    objmodname = objmod->name;
+                }
+            }
+            pcb_log_error( pcb,
+                           "\nError: Module for prefix '%s' not found in %s should check %s",
+                           (prefix) ? prefix : EMPTY_STRING,
+                           ctxname,
+                           objmodname);
         }
     }
 

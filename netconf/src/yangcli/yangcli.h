@@ -440,6 +440,8 @@ typedef struct server_cb_t_ {
     ncx_bad_data_t       baddata;
     log_debug_t          log_level;
     boolean              autoload;
+    boolean              autoload_schemas_expanded;
+    boolean              autoload_netconf_state_pending;
     boolean              keep_session_model_copies_after_compilation;
     boolean              fixorder;
     op_testop_t          testoption;
