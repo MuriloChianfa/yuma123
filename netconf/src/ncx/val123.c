@@ -494,6 +494,30 @@ unsigned int ncx123_find_matching_identities(ncx_module_t* mod,
                     identity = ncx_find_identity(testmod, str, FALSE);
                 }
             }
+            /* Fall back to scanning loaded modules when the import is
+             * missing or the imported module is not ready yet. Common
+             * during yangcli autoload of OpenConfig identity defaults.
+             */
+            if (identity == NULL) {
+                for (testmod = ncx_get_first_module();
+                     testmod != NULL && identity == NULL;
+                     testmod = ncx_get_next_module(testmod)) {
+                    if (!(0==strcmp(testmod->prefix,qname_mod_id_buf) ||
+                          0==strcmp(testmod->name,qname_mod_id_buf))) {
+                        continue;
+                    }
+                    identity = ncx_find_identity(testmod, str, FALSE);
+                }
+                for (testmod = ncx_get_first_session_module();
+                     testmod != NULL && identity == NULL;
+                     testmod = ncx_get_next_session_module(testmod)) {
+                    if (!(0==strcmp(testmod->prefix,qname_mod_id_buf) ||
+                          0==strcmp(testmod->name,qname_mod_id_buf))) {
+                        continue;
+                    }
+                    identity = ncx_find_identity(testmod, str, FALSE);
+                }
+            }
         } else {
             identity = ncx_find_identity(mod, str, FALSE);
         }

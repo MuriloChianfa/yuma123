@@ -946,42 +946,43 @@ static status_t
 
     res = NO_ERR;
 
-    /* first load any deviations */
+    /* first load any deviations; missing deviation modules must not
+     * block loading the target module itself
+     */
     if (devlist != NULL) {
         for (listmember = ncx_first_lmem(devlist);
-             listmember != NULL && res == NO_ERR;
+             listmember != NULL;
              listmember = (ncx_lmem_t *)dlq_nextEntry(listmember)) {
+            status_t devres;
 
-            res = ncxmod_load_deviation(listmember->val.str,
-                                        savedevQ_ptr);
-            if (res != NO_ERR) {
-                log_error("\nError: Deviation module %s not loaded (%s)!!",
-                          listmember->val.str, 
-                          get_error_string(res));
+            devres = ncxmod_load_deviation(listmember->val.str,
+                                           savedevQ_ptr);
+            if (devres != NO_ERR) {
+                log_debug("\nSkipping missing deviation module %s (%s)",
+                          listmember->val.str,
+                          get_error_string(devres));
             }
         }
     }
 
-    /* parse the requested module now 
+    /* parse the requested module now
      * retmod is a live pointer
      */
-    if (res == NO_ERR) {
-        if (LOGDEBUG) {
-            res = ncxmod_parse_module(modname, revision, savedevQ_ptr, retmod);
-        } else {
-            /* ignore parse warnings during autoload unless debug mode */
-            loglevel = log_get_debug_level();
-            log_set_debug_level(LOG_DEBUG_ERROR);
-            res = ncxmod_parse_module(modname, revision, savedevQ_ptr, retmod);
-            log_set_debug_level(loglevel);
-        }
-        if (res != NO_ERR) {
-            log_error("\nError: Auto-load for module '%s' failed (%s)",
-                      modname, 
-                      get_error_string(res));
-        } else if (retmod != NULL && *retmod != NULL) {
-            (*retmod)->defaultrev = TRUE;
-        }
+    if (LOGDEBUG) {
+        res = ncxmod_parse_module(modname, revision, savedevQ_ptr, retmod);
+    } else {
+        /* Suppress per-module parse noise during autoload; summarize after */
+        loglevel = log_get_debug_level();
+        log_set_debug_level(LOG_DEBUG_OFF);
+        res = ncxmod_parse_module(modname, revision, savedevQ_ptr, retmod);
+        log_set_debug_level(loglevel);
+    }
+    if (res != NO_ERR) {
+        log_debug("\nSkipping module '%s' after autoload failure (%s)",
+                  modname,
+                  get_error_string(res));
+    } else if (retmod != NULL && *retmod != NULL) {
+        (*retmod)->defaultrev = TRUE;
     }
 
     return res;
@@ -999,6 +1000,9 @@ static boolean
     switch (res) {
     case ERR_NCX_MOD_NOT_FOUND:
     case ERR_NCX_DEF_NOT_FOUND:
+    case ERR_NCX_PREFIX_NOT_FOUND:
+    case ERR_NCX_INVALID_VALUE:
+    case ERR_NCX_EOF:
         return TRUE;
     default:
         return FALSE;
@@ -1597,11 +1601,14 @@ status_t
                         mod = ncx_find_module(searchresult->module,
                                               searchresult->revision);
                         if (mod == NULL) {
-                            log_warn("\nWarning: no module parsed "
-                                     "for module %s, rev %s",
-                                     searchresult->module,
-                                     (searchresult->revision) ?
-                                     searchresult->revision : NCX_EL_NONE);
+                            /* Submodules and already-included modules often
+                             * parse with NO_ERR but no new top-level module.
+                             */
+                            log_debug2("\nNo new module parsed "
+                                       "for module %s, rev %s",
+                                       searchresult->module,
+                                       (searchresult->revision) ?
+                                       searchresult->revision : NCX_EL_NONE);
                         }
                     }
 
@@ -1635,7 +1642,7 @@ status_t
                 while (!dlq_empty(&retryQ)) {
                     searchresult = (ncxmod_search_result_t *)
                         dlq_deque(&retryQ);
-                    log_error("\nError: Auto-load for module '%s' failed (%s)",
+                    log_debug("\nSkipping module '%s' after retries (%s)",
                               searchresult->module,
                               get_error_string(searchresult->res));
                     ncxmod_free_search_result(searchresult);

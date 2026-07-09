@@ -3290,7 +3290,10 @@ status_t
     }
 
     if (res != NO_ERR) {
-        log_error("\nError: Load deviation module '%s' failed (%s)\n",
+        /* Missing deviation modules are common with vendor YANG sets;
+         * callers decide whether to continue without them.
+         */
+        log_debug("\nSkipping deviation module '%s' (%s)\n",
                   deviname,
                   get_error_string(res));
     } else if (LOGDEBUG) {

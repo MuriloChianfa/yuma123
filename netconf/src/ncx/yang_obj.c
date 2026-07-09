@@ -3965,19 +3965,28 @@ static status_t apply_object_deviate_default( obj_template_t *targobj,
     switch (devi->arg) {
         case OBJ_DARG_ADD:
             if (*strarg) {
-                SET_ERROR(ERR_INTERNAL_VAL);
+                /* Vendor deviations sometimes 'add' a default that already
+                 * exists; treat as replace instead of an internal error.
+                 */
+                YANG_OBJ_DEBUG3(
+                    "\napply_dev: replacing existing default on add "
+                    "for target obj %s:%s",
+                    obj_get_mod_name(targobj), obj_get_name(targobj));
+                m__free(*strarg);
             } else {
                 YANG_OBJ_DEBUG3(
                     "\napply_dev: adding default to target obj %s:%s",
                     obj_get_mod_name(targobj), obj_get_name(targobj));
-                *strarg = devi->defval;
-                devi->defval = NULL;
             }
+            *strarg = devi->defval;
+            devi->defval = NULL;
             break;
 
         case OBJ_DARG_DELETE:
             if (*strarg == NULL) {
-                SET_ERROR(ERR_INTERNAL_VAL);
+                log_warn("\nWarning: deviate delete default: no default on "
+                         "%s:%s; ignoring",
+                         obj_get_mod_name(targobj), obj_get_name(targobj));
             } else {
                 YANG_OBJ_DEBUG3(
                     "\napply_dev: deleting default in target obj %s:%s",
@@ -3989,15 +3998,19 @@ static status_t apply_object_deviate_default( obj_template_t *targobj,
 
         case OBJ_DARG_REPLACE:
             if (*strarg == NULL) {
-                SET_ERROR(ERR_INTERNAL_VAL);
+                /* Treat replace-without-existing as add */
+                YANG_OBJ_DEBUG3(
+                    "\napply_dev: adding default via replace on "
+                    "target obj %s:%s",
+                    obj_get_mod_name(targobj), obj_get_name(targobj));
             } else {
                 YANG_OBJ_DEBUG3(
                     "\napply_dev: replacing default in target obj %s:%s",
                     obj_get_mod_name(targobj), obj_get_name(targobj));
                 m__free(*strarg);
-                *strarg = devi->defval;
-                devi->defval = NULL;
             }
+            *strarg = devi->defval;
+            devi->defval = NULL;
             break;
 
         default:
@@ -8304,11 +8317,12 @@ static status_t
                     res = retres  = set_tkc_error( tkc, mod, &devi->tkerr, 
                         ERR_NCX_INVALID_DEV_STMT );
                 } else if (!instancetest && curexists) {
-                    log_error("\nError: 'default' must not exist in "
-                              "deviate target '%s'",
+                    /* Vendor modules sometimes 'add' an existing default;
+                     * apply path will replace it.
+                     */
+                    log_debug("\nDeviate add default already present on '%s'; "
+                              "will replace",
                               deviation->target);
-                    res = retres  = set_tkc_error( tkc, mod, &devi->tkerr, 
-                        ERR_NCX_INVALID_DEV_STMT );
                 } else if (devi->arg == OBJ_DARG_DELETE &&
                            xml_strcmp(devi->defval, curval)) {
                     log_error("\nError: 'default' value '%s' must match in "

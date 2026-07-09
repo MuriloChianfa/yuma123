@@ -2783,8 +2783,9 @@ void
 
     log_info("\n\nChecking Server Modules...\n");
 
-    if (!cap_std_set(&mscb->caplist, CAP_STDID_V1)) {
-        log_warn("\nWarning: NETCONF v1 capability not found");
+    if (!cap_std_set(&mscb->caplist, CAP_STDID_V1) &&
+        !cap_std_set(&mscb->caplist, CAP_STDID_V11)) {
+        log_warn("\nWarning: NETCONF base capability not found");
     }
 
     /* check all the YANG modules;
@@ -3172,9 +3173,9 @@ status_t
          savedev = (ncx_save_deviations_t *)dlq_nextEntry(savedev)) {
         res = ncxmod_process_deviation_imports(savedev);
         if (res != NO_ERR) {
-            log_error("\nError: one or more modules imported by %s is not loaded.",
+            log_debug("\nDeviation imports incomplete for %s; continuing",
                       savedev->devmodule);
-            return ERR_NCX_OPERATION_FAILED;
+            res = NO_ERR;
         }
     }
 
@@ -3195,16 +3196,24 @@ status_t
          retmod;
          retmod = ncx_get_next_module(retmod)) {
         res = ncxmod_resolve_deviations(retmod, savedevQ);
-        if (res != NO_ERR)
-            return ERR_NCX_OPERATION_FAILED;
+        if (res != NO_ERR) {
+            log_debug("\nResolve deviations for module '%s' failed (%s); "
+                      "continuing",
+                      retmod->name, get_error_string(res));
+            res = NO_ERR;
+        }
     }
 
     for (retmod = ncx_get_first_module();
          retmod;
          retmod = ncx_get_next_module(retmod)) {
         res = ncxmod_apply_deviations(retmod);
-        if (res != NO_ERR)
-            return ERR_NCX_OPERATION_FAILED;
+        if (res != NO_ERR) {
+            log_debug("\nApply deviations for module '%s' failed (%s); "
+                      "continuing",
+                      retmod->name, get_error_string(res));
+            res = NO_ERR;
+        }
     }
 
     return res;

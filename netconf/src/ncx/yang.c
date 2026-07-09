@@ -2258,9 +2258,33 @@ status_t
 
     imp = ncx_find_pre_import(mod, prefix);
     if (!imp) {
+        /* Autoload may resolve prefixes from already-loaded modules
+         * before the import stmt is available (e.g. OpenConfig).
+         */
+        ncx_module_t *testmod;
+        for (testmod = ncx_get_first_module();
+             testmod != NULL;
+             testmod = ncx_get_next_module(testmod)) {
+            if (testmod->prefix && !xml_strcmp(testmod->prefix, prefix)) {
+                *typ = ncx_find_type(testmod, name, FALSE);
+                if (*typ) {
+                    return NO_ERR;
+                }
+            }
+        }
+        for (testmod = ncx_get_first_session_module();
+             testmod != NULL;
+             testmod = ncx_get_next_session_module(testmod)) {
+            if (testmod->prefix && !xml_strcmp(testmod->prefix, prefix)) {
+                *typ = ncx_find_type(testmod, name, FALSE);
+                if (*typ) {
+                    return NO_ERR;
+                }
+            }
+        }
         res = ERR_NCX_PREFIX_NOT_FOUND;
-        log_error("\nError: import for prefix '%s' not found",
-                  prefix);
+        log_debug("\nUnresolved import prefix '%s'", prefix);
+        return res;
     } else {
         /* found import OK, look up imported type definition */
         dtyp = NCX_NT_TYP;
@@ -2335,8 +2359,8 @@ status_t
     imp = ncx_find_pre_import(mod, prefix);
     if (!imp) {
         res = ERR_NCX_PREFIX_NOT_FOUND;
-        log_error("\nError: import for prefix '%s' not found",
-                  prefix);
+        log_debug("\nUnresolved import prefix '%s'", prefix);
+        return res;
     } else {
         /* found import OK, look up imported type definition */
         dtyp = NCX_NT_GRP;
@@ -2409,7 +2433,8 @@ status_t
     imp = ncx_find_pre_import(mod, prefix);
     if (imp == NULL) {
         res = ERR_NCX_PREFIX_NOT_FOUND;
-        log_error("\nError: import for prefix '%s' not found", prefix);
+        log_debug("\nUnresolved import prefix '%s'", prefix);
+        return res;
     } else if (imp->mod == NULL) {
         res = ncxmod_load_module(imp->module, 
                                  imp->revision,
@@ -2491,7 +2516,8 @@ status_t
     imp = ncx_find_pre_import(mod, prefix);
     if (imp == NULL) {
         res = ERR_NCX_PREFIX_NOT_FOUND;
-        log_error("\nError: import for prefix '%s' not found", prefix);
+        log_debug("\nUnresolved import prefix '%s'", prefix);
+        return res;
     } else if (imp->mod == NULL) {
         res = ncxmod_load_module(imp->module,
                                  imp->revision,
@@ -2572,8 +2598,30 @@ status_t
 
     imp = ncx_find_pre_import(mod, prefix);
     if (imp == NULL) {
+        ncx_module_t *testmod;
+        for (testmod = ncx_get_first_module();
+             testmod != NULL;
+             testmod = ncx_get_next_module(testmod)) {
+            if (testmod->prefix && !xml_strcmp(testmod->prefix, prefix)) {
+                *identity = ncx_find_identity(testmod, name, FALSE);
+                if (*identity) {
+                    return NO_ERR;
+                }
+            }
+        }
+        for (testmod = ncx_get_first_session_module();
+             testmod != NULL;
+             testmod = ncx_get_next_session_module(testmod)) {
+            if (testmod->prefix && !xml_strcmp(testmod->prefix, prefix)) {
+                *identity = ncx_find_identity(testmod, name, FALSE);
+                if (*identity) {
+                    return NO_ERR;
+                }
+            }
+        }
         res = ERR_NCX_PREFIX_NOT_FOUND;
-        log_error("\nError: import for prefix '%s' not found", prefix);
+        log_debug("\nUnresolved import prefix '%s'", prefix);
+        return res;
     } else if (imp->mod == NULL) {
         res = ncxmod_load_module(imp->module,
                                  imp->revision,

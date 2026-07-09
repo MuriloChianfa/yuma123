@@ -1164,6 +1164,41 @@ static status_t
                     }
                 }
 
+                /* During early session setup (e.g. /netconf-state/schemas),
+                 * temp_modQ may not yet contain ietf-netconf-monitoring.
+                 * Fall back to the global and session module registries.
+                 */
+                if (str == NULL) {
+                    for (mod = ncx_get_first_module();
+                         mod != NULL;
+                         mod = ncx_get_next_module(mod)) {
+                        res = val_idref_ok(obj_get_typdef(obj),
+                                           valnode.simval,
+                                           mod->nsid,
+                                           &str,
+                                           &retval->v.idref.identity);
+                        if (res == NO_ERR) {
+                            retval->v.idref.nsid = mod->nsid;
+                            break;
+                        }
+                    }
+                }
+                if (str == NULL) {
+                    for (mod = ncx_get_first_session_module();
+                         mod != NULL;
+                         mod = ncx_get_next_session_module(mod)) {
+                        res = val_idref_ok(obj_get_typdef(obj),
+                                           valnode.simval,
+                                           mod->nsid,
+                                           &str,
+                                           &retval->v.idref.identity);
+                        if (res == NO_ERR) {
+                            retval->v.idref.nsid = mod->nsid;
+                            break;
+                        }
+                    }
+                }
+
                 if (str) {
                     retval->v.idref.name = xml_strdup(str);
                     if (!retval->v.idref.name) {

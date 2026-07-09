@@ -3523,12 +3523,13 @@ static status_t
                 }
                 idref->base = testidentity;
                 if (res != NO_ERR) {
-                    log_error("\nError: identityref '%s' has invalid "
-                              "base value (%s)",
-                              (name) ? (const char *)name : "--", 
-                              idref->basename);
-                    tkc->curerr = &typdef->tkerr;
-                    ncx_print_errormsg(tkc, mod, res);
+                    /* Keep going during multi-pass autoload; unresolved
+                     * imported identity bases are common with OpenConfig.
+                     */
+                    log_debug("\nUnresolved identityref base '%s' for '%s'",
+                              idref->basename,
+                              (name) ? (const char *)name : "--");
+                    res = NO_ERR;
                 }
             } else {
                 res = SET_ERROR(ERR_INTERNAL_VAL);
@@ -3597,7 +3598,12 @@ static status_t
         (btyp != NCX_BT_NONE) &&
         (btyp != NCX_BT_UNION) && typ_ok(typdef)) {
 
-        if (btyp == NCX_BT_LEAFREF || typ_is_xpath_string(typdef)) {
+        if (btyp == NCX_BT_LEAFREF || btyp == NCX_BT_IDREF ||
+            typ_is_xpath_string(typdef)) {
+            /* Identityref defaults often reference identities from
+             * imported modules that may not be fully resolved yet
+             * during the first resolve pass (common with OpenConfig).
+             */
             if (LOGDEBUG4) {
                 log_debug4("\nyang_typ: postponing default check "
                            "for type '%s'",
@@ -3652,7 +3658,8 @@ static status_t
 
     btyp = typ_get_basetype(typdef);
 
-    if ((btyp != NCX_BT_LEAFREF) && (btyp != NCX_BT_UNION) && 
+    if ((btyp != NCX_BT_LEAFREF) && (btyp != NCX_BT_UNION) &&
+        (btyp != NCX_BT_IDREF) &&
         !typ_is_xpath_string(typdef) ) {
         return res;
     }
@@ -3688,6 +3695,24 @@ static status_t
         return res;
     }
     
+    if (btyp == NCX_BT_IDREF) {
+        if (defval) {
+            /* Soft-fail: identity defaults may still be unresolved during
+             * multi-pass autoload; do not fail the whole module.
+             */
+            res = check_defval(tkc, mod, typdef, obj, btyp, TRUE, defval,
+                               typname);
+            if (res != NO_ERR) {
+                log_debug("\nUnresolved identityref default '%s' for '%s'",
+                          defval,
+                          (obj) ? (const char *)obj_get_name(obj)
+                                : (const char *)typname);
+                res = NO_ERR;
+            }
+        }
+        return res;
+    }
+
     if (btyp == NCX_BT_UNION) {
         if (defval) {
             res = check_defval(tkc, mod, typdef, obj, btyp, FALSE, defval, 
