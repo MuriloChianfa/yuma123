@@ -187,6 +187,8 @@ extern "C" {
 #define YANGCLI_MATCH_NAMES (const xmlChar *)"match-names"
 #define YANGCLI_MODULE      (const xmlChar *)"module"
 #define YANGCLI_MODULES     (const xmlChar *)"modules"
+#define YANGCLI_DEVIATION   (const xmlChar *)"deviation"
+#define YANGCLI_DEVIATIONS  (const xmlChar *)"deviations"
 #define YANGCLI_NCPORT      (const xmlChar *)"ncport"
 #define YANGCLI_NOFILL      (const xmlChar *)"nofill"
 #define YANGCLI_OBJECTS     (const xmlChar *)"objects"

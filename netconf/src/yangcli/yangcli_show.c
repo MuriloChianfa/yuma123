@@ -55,6 +55,7 @@ date         init     comment
 #include "obj_help.h"
 #include "runstack.h"
 #include "status.h"
+#include "typ.h"
 #include "val.h"
 #include "val_util.h"
 #include "var.h"
@@ -625,6 +626,384 @@ static status_t
 
 
 /********************************************************************
+ * FUNCTION show_one_deviate
+ *
+ * Print one deviate-stmt according to help mode
+ *********************************************************************/
+static void
+    show_one_deviate (obj_deviate_t *devi,
+                      help_mode_t mode,
+                      logfn_t logfn)
+{
+    const xmlChar *argstr;
+    const xmlChar *typename;
+
+    if (devi == NULL) {
+        return;
+    }
+
+    argstr = obj_get_deviate_arg(devi->arg);
+    (*logfn)("\n    deviate %s", argstr ? argstr : (const xmlChar *)"--");
+
+    if (mode != HELP_MODE_FULL) {
+        return;
+    }
+
+    if (devi->type_tkerr.mod) {
+        if (devi->typdef) {
+            typename = typ_get_name(devi->typdef);
+            (*logfn)("\n      type %s",
+                     typename ? typename : (const xmlChar *)"?");
+        } else {
+            (*logfn)("\n      type (applied)");
+        }
+    }
+    if (devi->units_tkerr.mod) {
+        if (devi->units) {
+            (*logfn)("\n      units %s", devi->units);
+        } else {
+            (*logfn)("\n      units (applied)");
+        }
+    }
+    if (devi->default_tkerr.mod) {
+        if (devi->defval) {
+            (*logfn)("\n      default %s", devi->defval);
+        } else {
+            (*logfn)("\n      default (applied)");
+        }
+    }
+    if (devi->config_tkerr.mod) {
+        (*logfn)("\n      config %s",
+                 devi->config ? (const xmlChar *)"true"
+                              : (const xmlChar *)"false");
+    }
+    if (devi->mandatory_tkerr.mod) {
+        (*logfn)("\n      mandatory %s",
+                 devi->mandatory ? (const xmlChar *)"true"
+                                 : (const xmlChar *)"false");
+    }
+    if (devi->minelems_tkerr.mod) {
+        (*logfn)("\n      min-elements %u", devi->minelems);
+    }
+    if (devi->maxelems_tkerr.mod) {
+        (*logfn)("\n      max-elements %u", devi->maxelems);
+    }
+
+} /* show_one_deviate */
+
+
+/********************************************************************
+ * FUNCTION show_one_deviation_stmt
+ *
+ * Print one deviation-stmt and its deviate children
+ *********************************************************************/
+static void
+    show_one_deviation_stmt (obj_deviation_t *deviation,
+                             help_mode_t mode,
+                             logfn_t logfn)
+{
+    obj_deviate_t *devi;
+    const xmlChar *target;
+
+    if (deviation == NULL) {
+        return;
+    }
+
+    target = deviation->target;
+    if (target == NULL && deviation->targobj) {
+        target = obj_get_name(deviation->targobj);
+    }
+
+    (*logfn)("\n  deviation %s",
+             target ? target : (const xmlChar *)"?");
+
+    if (mode == HELP_MODE_BRIEF) {
+        return;
+    }
+
+    for (devi = (obj_deviate_t *)dlq_firstEntry(&deviation->deviateQ);
+         devi != NULL;
+         devi = (obj_deviate_t *)dlq_nextEntry(devi)) {
+        show_one_deviate(devi, mode, logfn);
+    }
+
+} /* show_one_deviation_stmt */
+
+
+/********************************************************************
+ * FUNCTION deviation_belongs_to_savedev
+ *
+ * TRUE if this deviation statement came from savedev->devmodule
+ *********************************************************************/
+static boolean
+    deviation_belongs_to_savedev (const obj_deviation_t *deviation,
+                                  const ncx_save_deviations_t *savedev)
+{
+    if (deviation == NULL || savedev == NULL ||
+        deviation->devmodname == NULL || savedev->devmodule == NULL) {
+        return FALSE;
+    }
+    return (xml_strcmp(deviation->devmodname, savedev->devmodule) == 0);
+}
+
+/********************************************************************
+ * FUNCTION deviation_matches_filter
+ *
+ * TRUE if this savedev entry should be shown for filter_modname
+ *********************************************************************/
+static boolean
+    deviation_matches_filter (server_cb_t *server_cb,
+                              ncx_save_deviations_t *savedev,
+                              const xmlChar *filter_modname)
+{
+    ncx_module_t *mod;
+    modptr_t *modptr;
+    ncx_save_deviations_t *devmod;
+    obj_deviation_t *deviation;
+
+    if (filter_modname == NULL) {
+        return TRUE;
+    }
+
+    /* Match the deviation module name itself */
+    if (savedev->devmodule &&
+        !xml_strcmp(savedev->devmodule, filter_modname)) {
+        return TRUE;
+    }
+
+    if (!use_servercb(server_cb)) {
+        return FALSE;
+    }
+
+    for (modptr = (modptr_t *)dlq_firstEntry(&server_cb->modptrQ);
+         modptr != NULL;
+         modptr = (modptr_t *)dlq_nextEntry(modptr)) {
+
+        mod = modptr->mod;
+        if (mod == NULL) {
+            continue;
+        }
+
+        /* Match target module via its list of applied deviation modules */
+        if (mod->name && !xml_strcmp(mod->name, filter_modname)) {
+            for (devmod = (ncx_save_deviations_t *)
+                     dlq_firstEntry(&mod->devmodlist);
+                 devmod != NULL;
+                 devmod = (ncx_save_deviations_t *)dlq_nextEntry(devmod)) {
+                if (devmod->devmodule &&
+                    savedev->devmodule &&
+                    !xml_strcmp(devmod->devmodule, savedev->devmodule)) {
+                    return TRUE;
+                }
+            }
+        }
+
+        /* Match target module via retained deviation statements */
+        for (deviation = (obj_deviation_t *)
+                 dlq_firstEntry(&mod->deviationQ);
+             deviation != NULL;
+             deviation = (obj_deviation_t *)dlq_nextEntry(deviation)) {
+
+            if (!deviation_belongs_to_savedev(deviation, savedev)) {
+                continue;
+            }
+
+            if (deviation->targmodname &&
+                !xml_strcmp(deviation->targmodname, filter_modname)) {
+                return TRUE;
+            }
+        }
+    }
+
+    return FALSE;
+
+} /* deviation_matches_filter */
+
+
+/********************************************************************
+ * FUNCTION do_show_one_deviation_module
+ *
+ * show deviations: one deviation module from autoload_savedevQ
+ *
+ * When filter_modname is a target module (not the deviation module),
+ * only print statements whose targmodname matches the filter.
+ *********************************************************************/
+static status_t
+    do_show_one_deviation_module (server_cb_t *server_cb,
+                                  ncx_save_deviations_t *savedev,
+                                  help_mode_t mode,
+                                  const xmlChar *filter_modname,
+                                  boolean *anyout)
+{
+    ncx_module_t *mod;
+    modptr_t *modptr;
+    obj_deviation_t *deviation;
+    logfn_t logfn;
+    boolean imode;
+    boolean printed_header;
+    boolean any_stmt;
+    boolean filter_is_devmodule;
+
+    imode = interactive_mode();
+    logfn = imode ? log_stdout : log_write;
+    printed_header = FALSE;
+    any_stmt = FALSE;
+    filter_is_devmodule =
+        (filter_modname != NULL &&
+         savedev->devmodule != NULL &&
+         !xml_strcmp(filter_modname, savedev->devmodule));
+
+    if (mode == HELP_MODE_BRIEF) {
+        if (savedev->devrevision) {
+            (*logfn)("\n  %s@%s", savedev->devmodule, savedev->devrevision);
+        } else {
+            (*logfn)("\n  %s", savedev->devmodule);
+        }
+        *anyout = TRUE;
+        return NO_ERR;
+    }
+
+    if (!use_servercb(server_cb)) {
+        if (savedev->devrevision) {
+            (*logfn)("\nDeviation module: %s@%s",
+                     savedev->devmodule, savedev->devrevision);
+        } else {
+            (*logfn)("\nDeviation module: %s", savedev->devmodule);
+        }
+        *anyout = TRUE;
+        return NO_ERR;
+    }
+
+    for (modptr = (modptr_t *)dlq_firstEntry(&server_cb->modptrQ);
+         modptr != NULL;
+         modptr = (modptr_t *)dlq_nextEntry(modptr)) {
+
+        mod = modptr->mod;
+        if (mod == NULL) {
+            continue;
+        }
+
+        for (deviation = (obj_deviation_t *)
+                 dlq_firstEntry(&mod->deviationQ);
+             deviation != NULL;
+             deviation = (obj_deviation_t *)dlq_nextEntry(deviation)) {
+
+            if (!deviation_belongs_to_savedev(deviation, savedev)) {
+                continue;
+            }
+
+            /* When filtering by target module, only show matching stmts */
+            if (filter_modname && !filter_is_devmodule) {
+                if (deviation->targmodname == NULL ||
+                    xml_strcmp(deviation->targmodname, filter_modname)) {
+                    continue;
+                }
+            }
+
+            if (!printed_header) {
+                if (savedev->devrevision) {
+                    (*logfn)("\nDeviation module: %s@%s",
+                             savedev->devmodule, savedev->devrevision);
+                } else {
+                    (*logfn)("\nDeviation module: %s", savedev->devmodule);
+                }
+                printed_header = TRUE;
+                *anyout = TRUE;
+            }
+
+            show_one_deviation_stmt(deviation, mode, logfn);
+            any_stmt = TRUE;
+        }
+    }
+
+    if (printed_header && !any_stmt && mode != HELP_MODE_BRIEF) {
+        (*logfn)("\n  (no deviation statements retained)");
+    }
+
+    return NO_ERR;
+
+} /* do_show_one_deviation_module */
+
+
+/********************************************************************
+ * FUNCTION do_show_deviations
+ *
+ * show deviations [brief|full]
+ * show deviation=<module-name>
+ *
+ * INPUTS:
+ *    server_cb == server control block to use
+ *    mode == requested help mode
+ *    filter_modname == optional module name filter (NULL = all)
+ *
+ * RETURNS:
+ *   status
+ *********************************************************************/
+static status_t
+    do_show_deviations (server_cb_t *server_cb,
+                        help_mode_t mode,
+                        const xmlChar *filter_modname)
+{
+    ncx_save_deviations_t *savedev;
+    ses_cb_t *scb;
+    mgr_scb_t *mscb;
+    logfn_t logfn;
+    boolean imode, anyout;
+    status_t res;
+
+    imode = interactive_mode();
+    logfn = imode ? log_stdout : log_write;
+    anyout = FALSE;
+    res = NO_ERR;
+
+    scb = mgr_ses_get_scb(server_cb->mysid);
+    if (scb == NULL) {
+        (*logfn)("\nError: No session available."
+                 " Not connected to any server.\n");
+        return ERR_NCX_OPERATION_FAILED;
+    }
+
+    mscb = (mgr_scb_t *)scb->mgrcb;
+    if (mscb) {
+        /* Walk session modules for retained deviationQ entries.
+         * Always restore the default modQ afterward so subsequent
+         * CLI parsing still finds yangcli local commands.
+         */
+        ncx_set_cur_modQ(&mscb->temp_modQ);
+    }
+
+    for (savedev = (ncx_save_deviations_t *)
+             dlq_firstEntry(&server_cb->autoload_savedevQ);
+         savedev != NULL && res == NO_ERR;
+         savedev = (ncx_save_deviations_t *)dlq_nextEntry(savedev)) {
+
+        if (!deviation_matches_filter(server_cb, savedev, filter_modname)) {
+            continue;
+        }
+
+        res = do_show_one_deviation_module(server_cb, savedev, mode,
+                                           filter_modname, &anyout);
+    }
+
+    if (mscb) {
+        ncx_reset_modQ();
+    }
+
+    if (anyout) {
+        (*logfn)("\n");
+    } else if (filter_modname) {
+        (*logfn)("\nyangcli: no deviations found for module '%s'\n",
+                 filter_modname);
+    } else {
+        (*logfn)("\nyangcli: no deviation modules loaded\n");
+    }
+
+    return res;
+
+} /* do_show_deviations */
+
+
+/********************************************************************
  * FUNCTION do_show_one_object (sub-mode of show objects local RPC)
  * 
  * show objects: 1 of N
@@ -903,6 +1282,24 @@ status_t
             parm = val_find_child(valset, YANGCLI_MOD, YANGCLI_MODULES);
             if (parm) {
                 res = do_show_modules(server_cb, mode);
+                done = TRUE;
+            }
+        }
+
+        /* show deviations */
+        if (!done) {
+            parm = val_find_child(valset, YANGCLI_MOD, YANGCLI_DEVIATIONS);
+            if (parm) {
+                res = do_show_deviations(server_cb, mode, NULL);
+                done = TRUE;
+            }
+        }
+
+        /* show deviation=<module> */
+        if (!done) {
+            parm = val_find_child(valset, YANGCLI_MOD, YANGCLI_DEVIATION);
+            if (parm) {
+                res = do_show_deviations(server_cb, mode, VAL_STR(parm));
                 done = TRUE;
             }
         }

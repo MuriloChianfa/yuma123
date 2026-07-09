@@ -1792,6 +1792,20 @@ module yangcli {
             type empty;
           }
 
+          leaf deviations {
+            description
+              "Show all deviation modules loaded for the current session
+               and their deviation statements.";
+            type empty;
+          }
+
+          leaf deviation {
+            description
+              "Show deviations for one module name. Matches either the
+               deviation module name or a target module name.";
+            type nt:NcxIdentifier;
+          }
+
           leaf local {
             description 
               "Show info for one local user variable.";

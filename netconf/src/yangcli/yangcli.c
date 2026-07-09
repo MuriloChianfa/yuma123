@@ -3195,7 +3195,10 @@ status_t
     for (retmod = ncx_get_first_module();
          retmod;
          retmod = ncx_get_next_module(retmod)) {
-        res = ncxmod_resolve_deviations(retmod, savedevQ);
+        /* keep_stmts=TRUE so applied deviation statements remain on
+         * each target module's deviationQ for 'show deviations'.
+         */
+        res = ncxmod_resolve_deviations_ex(retmod, savedevQ, TRUE);
         if (res != NO_ERR) {
             log_debug("\nResolve deviations for module '%s' failed (%s); "
                       "continuing",

@@ -8709,6 +8709,9 @@ static status_t
 
                 /* transfer the deviation to the target module */
                 dlq_remove(deviation);
+                if (deviation->devmodname == NULL && savedev->devmodule) {
+                    deviation->devmodname = xml_strdup(savedev->devmodule);
+                }
                 dlq_enque(deviation, &mod->deviationQ);
                 anydone = TRUE;
                 (*runningtotal)++;

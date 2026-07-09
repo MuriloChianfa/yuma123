@@ -3362,6 +3362,30 @@ status_t
     ncxmod_resolve_deviations(ncx_module_t *mod,
                             dlq_hdr_t  *savedevQ)
 {
+    return ncxmod_resolve_deviations_ex(mod, savedevQ, FALSE);
+}
+
+/********************************************************************
+* FUNCTION ncxmod_resolve_deviations_ex
+*
+* Same as ncxmod_resolve_deviations, with optional retention of
+* applied deviation statements on mod->deviationQ.
+*
+* INPUTS:
+*   mod == the module in which deviations should be resolved
+*   savedevQ == a queue of deviations to try
+*   keep_stmts == TRUE to keep obj_deviation_t on mod->deviationQ
+*                 after apply (yangcli show deviations); FALSE to
+*                 free them after apply (agent default)
+*
+* RETURNS:
+*   status
+*********************************************************************/
+status_t
+    ncxmod_resolve_deviations_ex(ncx_module_t *mod,
+                                 dlq_hdr_t  *savedevQ,
+                                 boolean keep_stmts)
+{
     status_t    res;
     yang_pcb_t *tmppcb;
     tk_chain_t *tkc = NULL;
@@ -3376,6 +3400,14 @@ status_t
     if (tkc == NULL) {
         res = ERR_INTERNAL_MEM;
         goto out;
+    }
+
+    if (keep_stmts) {
+        /* Keep applied deviation statements for yangcli display.
+         * Agent callers pass FALSE so apply_all_object_deviations
+         * still frees mod->deviationQ after patching the object tree.
+         */
+        tmppcb->stmtmode = TRUE;
     }
 
     tmppcb->savedevQ = savedevQ;

@@ -500,6 +500,27 @@ status_t
                               dlq_hdr_t  *savedevQ);
 
 /********************************************************************
+* FUNCTION ncxmod_resolve_deviations_ex
+*
+* Same as ncxmod_resolve_deviations, with optional retention of
+* applied deviation statements on mod->deviationQ.
+*
+* INPUTS:
+*   mod == the module in which deviations should be resolved
+*   savedevQ == a queue of deviations to try
+*   keep_stmts == TRUE to keep obj_deviation_t on mod->deviationQ
+*                 after apply (yangcli show deviations); FALSE to
+*                 free them after apply (agent default)
+*
+* RETURNS:
+*   status
+*********************************************************************/
+status_t
+    ncxmod_resolve_deviations_ex(ncx_module_t *mod,
+                                 dlq_hdr_t  *savedevQ,
+                                 boolean keep_stmts);
+
+/********************************************************************
 * FUNCTION ncxmod_apply_deviations
 *
 * Iterate over the saved deviations and apply those deviations
