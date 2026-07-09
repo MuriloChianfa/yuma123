@@ -3495,12 +3495,16 @@ static status_t
             if (idref) {
                 ncx_module_t  *referer_mod;
                 testidentity = NULL;
-                if(0==strcmp(mod->name,idref->modname)) {
-                    referer_mod=mod;
+                if (idref->modname == NULL ||
+                    !xml_strcmp(ncx_get_modname(mod), idref->modname)) {
+                    referer_mod = mod;
                 } else {
-                    referer_mod = ncx_find_module(idref->modname,NULL);
+                    referer_mod = ncx_find_module(idref->modname, NULL);
                 }
-                if (idref->baseprefix && xml_strcmp(idref->baseprefix, mod->prefix)) {
+                if (referer_mod == NULL) {
+                    res = ERR_NCX_MOD_NOT_FOUND;
+                } else if (idref->baseprefix &&
+                           xml_strcmp(idref->baseprefix, mod->prefix)) {
 
                     /* find the identity referenced locally in another directly imported module */
                     res = yang_find_imp_identity(pcb, tkc, referer_mod,

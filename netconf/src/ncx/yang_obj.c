@@ -7812,19 +7812,29 @@ static status_t
                 }
             }
 
-            /* try to find the node in the target namespace (error) */
+            /* try to find the node in the target namespace.
+             * Some vendor modules (e.g. Cisco IOS-XR UM) augment a
+             * parent with a child name that already exists there.
+             * Treat that as a warning and skip the duplicate instead
+             * of failing the whole module load.
+             */
             testobj = obj_find_template_test(targQ, 
                                              obj_get_mod_name(targobj),
                                              name);
             if (testobj) {
-                log_error("\nError: object '%s' already defined "
-                          "in %smodule '%s' at line %u",
-                          name, 
-                          (testobj->tkerr.mod->ismod) ? "" : "sub",
-                          testobj->tkerr.mod->name,
-                          testobj->tkerr.linenum);
-                retres = set_tkc_error( tkc, mod, &chobj->tkerr, 
-                                ERR_NCX_DUP_ENTRY );
+                if (ncx_warning_enabled(ERR_NCX_DUP_AUGNODE)) {
+                    log_warn("\nWarning: object '%s' already defined "
+                             "in %smodule '%s' at line %u; "
+                             "skipping duplicate augment",
+                             name,
+                             (testobj->tkerr.mod->ismod) ? "" : "sub",
+                             testobj->tkerr.mod->name,
+                             testobj->tkerr.linenum);
+                    res = set_tkc_error( tkc, mod, &chobj->tkerr,
+                                         ERR_NCX_DUP_AUGNODE );
+                } else {
+                    ncx_inc_warnings(mod);
+                }
             } else {
                 /* OK to create the new name
                  * make a clone of the augment object in

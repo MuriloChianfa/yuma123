@@ -333,6 +333,11 @@ val_value_t* val123_get_next_obj_instance(val_value_t* top_val, val_value_t* cur
 ncx_identity_t* ncx123_identity_get_first_base(const ncx_identity_t* identity)
 {
     ncx_identity_base_t *base;
+
+    if (identity == NULL) {
+        return NULL;
+    }
+
     base=(ncx_identity_base_t *)dlq_firstEntry(&identity->baseQ);
     if(base) {
         return base->identity;
@@ -449,7 +454,7 @@ unsigned int ncx123_find_matching_identities(ncx_module_t* mod,
     unsigned int   qname_mod_id_len;
     unsigned int   matched_ids;
     ncx_module_t*  testmod;
-    ncx_identity_t *identity;
+    ncx_identity_t *identity = NULL;
     ncx_identity_t *idref_base=NULL;
     assert(qname);
 
@@ -481,6 +486,10 @@ unsigned int ncx123_find_matching_identities(ncx_module_t* mod,
             import = ncx_find_pre_import(mod, qname_mod_id_buf);
             if(import) {
                 testmod = ncx_find_module(import->module, import->revision);
+                if (testmod == NULL) {
+                    /* revision may be unset or not yet exact-matched */
+                    testmod = ncx_find_module(import->module, NULL);
+                }
                 if (testmod) {
                     identity = ncx_find_identity(testmod, str, FALSE);
                 }
@@ -489,7 +498,7 @@ unsigned int ncx123_find_matching_identities(ncx_module_t* mod,
             identity = ncx_find_identity(mod, str, FALSE);
         }
         if(identity && (idref_base==NULL || ncx123_identity_is_derived_from(identity, idref_base))) {
-            if(matched_ids_limit>matched_ids) {
+            if(ids != NULL && matched_ids_limit>matched_ids) {
                 ids[matched_ids]=identity;
             }
             matched_ids++;
@@ -505,7 +514,7 @@ unsigned int ncx123_find_matching_identities(ncx_module_t* mod,
 
             identity = ncx_find_identity(testmod, str, FALSE);
             if(identity && (idref_base==NULL || ncx123_identity_is_derived_from(identity, idref_base))) {
-                if(matched_ids_limit>matched_ids) {
+                if(ids != NULL && matched_ids_limit>matched_ids) {
                     ids[matched_ids]=identity;
                 }
                 matched_ids++;
@@ -522,7 +531,7 @@ unsigned int ncx123_find_matching_identities(ncx_module_t* mod,
 
             identity = ncx_find_identity(testmod, str, FALSE);
             if(identity && (idref_base==NULL || ncx123_identity_is_derived_from(identity, idref_base))) {
-                if(matched_ids_limit>matched_ids) {
+                if(ids != NULL && matched_ids_limit>matched_ids) {
                     ids[matched_ids]=identity;
                 }
                 matched_ids++;
