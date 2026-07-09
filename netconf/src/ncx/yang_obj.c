@@ -3837,7 +3837,8 @@ static status_t apply_object_deviate_units( obj_template_t *targobj,
 }
 
 /********************************************************************
- * Selecte the apporpriate strargs for a units deviate
+ * Select the appropriate string pointer for a single-valued default
+ * (leaf or choice). Leaf-lists use a queue of defaults instead.
  *
  * \param targobj the target object to apply deviations to 
  * \return the strargs type;
@@ -3859,6 +3860,88 @@ static xmlChar** select_default_strarg( obj_template_t* targobj )
 }
 
 /********************************************************************
+ * Apply a default deviate to a YANG 1.1 leaf-list (defvalsQ).
+ ********************************************************************/
+static status_t
+    apply_object_deviate_leaflist_default (obj_template_t *targobj,
+                                           obj_deviate_t *devi)
+{
+    dlq_hdr_t *defvalsQ;
+    obj_leaflist_defval_t *cur;
+    status_t res;
+
+    if (targobj->objtype != OBJ_TYP_LEAF_LIST ||
+        targobj->def.leaflist == NULL ||
+        targobj->def.leaflist->defvalsQ == NULL ||
+        devi->defval == NULL) {
+        return SET_ERROR(ERR_INTERNAL_VAL);
+    }
+
+    defvalsQ = targobj->def.leaflist->defvalsQ;
+
+    switch (devi->arg) {
+    case OBJ_DARG_ADD:
+        /* leaf-list may have multiple defaults; append this value */
+        for (cur = (obj_leaflist_defval_t *)dlq_firstEntry(defvalsQ);
+             cur != NULL;
+             cur = (obj_leaflist_defval_t *)dlq_nextEntry(cur)) {
+            if (cur->defval && !xml_strcmp(cur->defval, devi->defval)) {
+                return SET_ERROR(ERR_INTERNAL_VAL);
+            }
+        }
+        YANG_OBJ_DEBUG3(
+            "\napply_dev: adding leaf-list default to target obj %s:%s",
+            obj_get_mod_name(targobj), obj_get_name(targobj));
+        res = append_defvalsQ(defvalsQ, devi->defval);
+        if (res == NO_ERR) {
+            devi->defval = NULL;
+        }
+        return res;
+
+    case OBJ_DARG_DELETE:
+        for (cur = (obj_leaflist_defval_t *)dlq_firstEntry(defvalsQ);
+             cur != NULL;
+             cur = (obj_leaflist_defval_t *)dlq_nextEntry(cur)) {
+            if (cur->defval && !xml_strcmp(cur->defval, devi->defval)) {
+                YANG_OBJ_DEBUG3(
+                    "\napply_dev: deleting leaf-list default in "
+                    "target obj %s:%s",
+                    obj_get_mod_name(targobj), obj_get_name(targobj));
+                dlq_remove(cur);
+                m__free(cur->defval);
+                m__free(cur);
+                return NO_ERR;
+            }
+        }
+        return SET_ERROR(ERR_INTERNAL_VAL);
+
+    case OBJ_DARG_REPLACE:
+        /* replace all leaf-list defaults with the deviate value */
+        if (dlq_empty(defvalsQ)) {
+            return SET_ERROR(ERR_INTERNAL_VAL);
+        }
+        YANG_OBJ_DEBUG3(
+            "\napply_dev: replacing leaf-list default in target obj %s:%s",
+            obj_get_mod_name(targobj), obj_get_name(targobj));
+        while (!dlq_empty(defvalsQ)) {
+            cur = (obj_leaflist_defval_t *)dlq_deque(defvalsQ);
+            if (cur->defval) {
+                m__free(cur->defval);
+            }
+            m__free(cur);
+        }
+        res = append_defvalsQ(defvalsQ, devi->defval);
+        if (res == NO_ERR) {
+            devi->defval = NULL;
+        }
+        return res;
+
+    default:
+        return SET_ERROR(ERR_INTERNAL_VAL);
+    }
+}
+
+/********************************************************************
  * Apply a obj_deviate_t default statement
  *
  * \param targobj the target object to apply deviations to 
@@ -3868,7 +3951,13 @@ static xmlChar** select_default_strarg( obj_template_t* targobj )
 static status_t apply_object_deviate_default( obj_template_t *targobj,
                                               obj_deviate_t *devi  )
 {
-    xmlChar **strarg = select_default_strarg( targobj );
+    xmlChar **strarg;
+
+    if (targobj->objtype == OBJ_TYP_LEAF_LIST) {
+        return apply_object_deviate_leaflist_default(targobj, devi);
+    }
+
+    strarg = select_default_strarg( targobj );
     if ( !strarg ) {
         return SET_ERROR(ERR_INTERNAL_VAL);
     }
@@ -3906,8 +3995,8 @@ static status_t apply_object_deviate_default( obj_template_t *targobj,
                     "\napply_dev: replacing default in target obj %s:%s",
                     obj_get_mod_name(targobj), obj_get_name(targobj));
                 m__free(*strarg);
-                *strarg = devi->units;
-                devi->units = NULL;
+                *strarg = devi->defval;
+                devi->defval = NULL;
             }
             break;
 
@@ -8227,6 +8316,60 @@ static status_t
                               devi->defval,
                               deviation->target);
                     res = retres  = set_tkc_error( tkc, mod, &devi->tkerr, 
+                        ERR_NCX_INVALID_DEV_STMT );
+                }
+            } else if (targobj->objtype == OBJ_TYP_LEAF_LIST) {
+                /* YANG 1.1: leaf-list may have zero or more defaults */
+                obj_leaflist_defval_t *lldef;
+                boolean found = FALSE;
+
+                curexists = (obj_get_first_default(targobj) != NULL)
+                    ? TRUE : FALSE;
+
+                if (instancetest && !curexists) {
+                    log_error("\nError: 'default' must exist in "
+                              "deviate target '%s'",
+                              deviation->target);
+                    res = retres  = set_tkc_error( tkc, mod, &devi->tkerr,
+                        ERR_NCX_INVALID_DEV_STMT );
+                } else if (devi->arg == OBJ_DARG_DELETE) {
+                    for (lldef = obj_get_first_default(targobj);
+                         lldef != NULL;
+                         lldef = obj_get_next_default(lldef)) {
+                        if (lldef->defval &&
+                            !xml_strcmp(lldef->defval, devi->defval)) {
+                            found = TRUE;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        log_error("\nError: 'default' value '%s' must match in "
+                                  "deviate target '%s'",
+                                  devi->defval,
+                                  deviation->target);
+                        res = retres  = set_tkc_error( tkc, mod, &devi->tkerr,
+                            ERR_NCX_INVALID_DEV_STMT );
+                    }
+                } else if (devi->arg == OBJ_DARG_ADD) {
+                    for (lldef = obj_get_first_default(targobj);
+                         lldef != NULL;
+                         lldef = obj_get_next_default(lldef)) {
+                        if (lldef->defval &&
+                            !xml_strcmp(lldef->defval, devi->defval)) {
+                            log_error("\nError: 'default' value '%s' already "
+                                      "exists in deviate target '%s'",
+                                      devi->defval,
+                                      deviation->target);
+                            res = retres = set_tkc_error(tkc, mod, &devi->tkerr,
+                                ERR_NCX_INVALID_DEV_STMT );
+                            break;
+                        }
+                    }
+                } else if (devi->arg == OBJ_DARG_REPLACE && !curexists) {
+                    log_error("\nError: 'default' must exist in "
+                              "deviate target '%s'",
+                              deviation->target);
+                    res = retres  = set_tkc_error( tkc, mod, &devi->tkerr,
                         ERR_NCX_INVALID_DEV_STMT );
                 }
             } else {
